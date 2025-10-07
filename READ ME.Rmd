@@ -1,0 +1,178 @@
+---
+title: "PAD 911 Calls Cleaning and Geocoding Workflow 2022_2025"
+output: html_document
+---
+
+
+***************IMPORTANT NOTE*********************
+Please be aware that this is only a one time run and will not have to be ran again UNLESS you need to change how to clean the 2022-2025 911 Call Data.
+
+
+
+## Data Import
+- Reads an Excel file (`2022_2025 PAD Data.xlsx`) containing multiple sheets of 911 call data.
+- Combines all sheets into a single dataset.
+- Converts time values (originally stored in days) into minutes for pending, enroute, and on-scene times.
+- Standardizes date fields and formats character columns consistently.
+
+---
+
+## Cleaning Steps
+1. Replaces "NULL" strings with NA.
+2. Handles negative or invalid times (removing unrealistic values).
+3. Converts 0 values in certain time fields into NA.
+4. Creates new measures:
+   - `call_to_arrival` (Pending + Enroute)
+   - `officer_min` (Enroute + On-Scene)
+   - `total_min` (sum of all time components).
+5. Simplifies and renames columns for clarity.
+6. Saves a cleaned version (`ALLpolicecalls.csv`).
+
+---
+
+## Filtering
+The cleaned dataset is narrowed down based on:
+- Incident Type (only PAD-relevant categories like "Suspicious Person", "Public Indecency", etc.)
+- Call Source (911, phone, text only)
+- Disposition (classified into categories such as Arrest, No Report, Person Gone, etc.)
+- Excludes weekends and calls outside service hours (keeps only Mon–Fri, 7AM–11:59PM).
+
+---
+
+## Address Standardization
+- Cleans raw location strings:
+  - Converts to lowercase
+  - Removes punctuation, PO Box references, ordinals (1st → 1)
+  - Normalizes spacing and formats
+- Produces `CleanedAddress` column for geocoding.
+
+---
+
+## Geocoding Workflow
+1. Attempts geocoding via **ArcGIS REST API**.
+2. Tracks progress with a progress bar.
+3. If ArcGIS fails (no coordinates), retries with **OpenStreetMap (tidygeocoder)**.
+4. Merges results into a geocoded lookup table (one row per unique address).
+5. Joins latitude/longitude back to the call dataset.
+
+---
+
+## GIS Enrichment
+- Loads boundary shapefiles via **esri2sf**:
+  - NPU (Neighborhood Planning Units)
+  - City Council Districts
+  - APD Police Zones
+- Converts calls with lat/lon into spatial points.
+- Performs spatial joins to assign each call its NPU, Council District, and Zone.
+- Drops geometry and merges attributes back into the master dataset.
+
+---
+
+## Finalization
+- Adds a file identifier (`call_file_id = "2022-2025-04"`).
+- Saves two outputs:
+  - Full cleaned dataset
+  - Filtered dataset (`ALLpolicecalls_filtered.csv`) for dashboard use.
+
+---
+
+## Summary
+This workflow:
+- Imports and standardizes multi-year 911 call data
+- Cleans and validates time measures
+- Filters for PAD-relevant calls
+- Geocodes addresses with a dual-service approach (ArcGIS + OSM)
+- Spatially enriches calls with local administrative boundaries
+- Produces ready-to-use datasets for further reporting and dashboarding
+
+
+
+
+
+
+---
+title: "Monthly 911 Data Cleaning"
+author: "PAD Initiative Team"
+date: "`r Sys.Date()`"
+output: html_document
+---
+
+#### Overview
+
+This script automates the cleaning, processing, and enrichment of monthly 911 call data. It is designed to dynamically detect new monthly files, process them using a standard workflow, and append cleaned data to the existing 911 dataset for dashboard use.
+
+The workflow builds on the previous 2022–2025 911 dataset, ensuring that new months are cleaned and saved automatically..
+
+# Features
+
+ - Detects new raw CSV/XLSX files in the Raw folder.
+ - Standardizes headers for files missing them.
+ - Converts time columns (Pending Time, Enroute Time, On Scene Time) from HH:MM:SS to minutes.
+ - Filters incidents by type and call source, removing weekends and off-hours.
+ - Categorizes Disposition Description into simplified Disposition Type.
+ - Cleans and standardizes addresses for geocoding.
+ - Geocodes addresses with ArcGIS API, using OSM as a fallback for unmatched addresses.
+ - Assigns spatial data: NPU, Council District, and Zone.
+ - Saves cleaned monthly files individually and optionally appends them to the main dashboard dataset.
+
+# Folder Structure
+
+Policing Alternatives & Diversion Initiative/
+├─ Monthly Reporting Data/
+│  ├─ Data/
+│  │  ├─ 911/
+│  │  │  ├─ Raw/        # New monthly files
+│  │  │  ├─ Clean/      # Cleaned output for dashboard
+│  │  │  └─ Dashboard/  # Individual cleaned monthly files
+
+
+---
+
+# How the Script Works
+
+## 1. Load Existing Dataset
+Loads `ALLpolicecalls_filtered.csv` to identify previously processed files using the `call_file_id`.
+
+## 2. Detect New Files
+Scans the `Raw` folder for new CSV/XLSX files, skipping temporary or old files.
+
+## 3. Clean Headers
+Files missing column names are assigned standard headers and saved as both CSV and XLSX with a `call_file_id`.
+
+## 4. Time Conversion
+Converts `Pending Time`, `Enroute Time`, and `On Scene Time` from HH:MM:SS to numeric minutes. Invalid values (`NULL`, `-`, or hours ≥ 24) are replaced with `NA`.
+
+## 5. Filtering
+- Keeps only selected incident types and call sources.  
+- Removes calls occurring on weekends or before 7 AM.  
+- Categorizes disposition descriptions into simplified types.
+
+## 6. Address Cleaning & Geocoding
+- Standardizes addresses for geocoding.  
+- Geocodes using ArcGIS API; falls back to OpenStreetMap (OSM) for unmatched addresses.
+
+## 7. Spatial Enrichment
+Assigns **NPU**, **Council District**, and **Zone** using spatial joins with ArcGIS services.
+
+## 8. Save Output
+- Saves each cleaned monthly file individually (e.g., `2025-06_cleaned.xlsx`).  
+- Optionally appends new rows to `ALLpolicecalls_filtered.csv` for dashboard usage.
+
+---
+
+# Usage Instructions
+
+1. Ensure all raw monthly files are saved in the `Raw` folder.  
+2. Update any required R packages.  
+3. Run the script; it will automatically detect new files and process them.  
+4. Check the `Clean` and `Dashboard` folders for cleaned files.  
+5. If appending to the dashboard, uncomment the relevant `write_csv()` lines.
+
+---
+
+# Notes
+
+- Each file is assigned a unique `call_file_id` to avoid duplicate processing.  
+- Geocoding caches results for efficiency, reducing API calls for repeated addresses.  
+- The script is dynamic, so it will automatically process new monthly data as it becomes available.
+
